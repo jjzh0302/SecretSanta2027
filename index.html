@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>小天使小主人 2027</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #f4eee5;
+            font: 16px "Microsoft JhengHei", sans-serif;
+            color: #285740;
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        main {
+            width: 100%;
+            max-width: 420px;
+            background: white;
+            padding: 30px;
+            border-radius: 18px;
+            box-shadow: 0 8px 30px #00000015;
+        }
+
+        input,
+        select,
+        button {
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            font: inherit;
+        }
+
+        button {
+            background: #285740;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+        }
+
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            font-family: inherit;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        label {
+            display: block;
+            margin-top: 15px;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        h1,
+        h2 {
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 27px;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #94765b;
+            letter-spacing: 2px;
+            font-size: 13px;
+        }
+
+        #recipient {
+            background: #e5ede3;
+            padding: 25px 12px;
+            border-radius: 12px;
+            text-align: center;
+            font-size: 23px;
+            font-weight: bold;
+            overflow-wrap: anywhere;
+        }
+
+        .hint {
+            color: #888;
+            text-align: center;
+            font-size: 13px;
+            line-height: 1.7;
+        }
+    </style>
+</head>
+
+<body>
+
+    <main>
+
+        <p class="subtitle">
+            SECRET SANTA 2027
+        </p>
+
+        <h1>🎄 小天使小主人</h1>
+
+
+        <!-- 登入及註冊畫面 -->
+
+        <section id="login">
+
+            <label>請選擇自己的名字</label>
+
+            <select id="player">
+
+                <option value="">
+                    名單載入中...
+                </option>
+
+            </select>
+
+            <label id="passwordLabel">
+                專屬密碼（至少6個字元）
+            </label>
+
+            <input id="pw" type="password" placeholder="請輸入密碼" autocomplete="current-password">
+
+            <label id="confirmLabel" hidden>
+
+                再次輸入密碼
+
+                <input id="confirmPw" type="password" placeholder="請再次輸入密碼">
+
+            </label>
+
+            <button id="enter" disabled>
+                登入／註冊
+            </button>
+
+            <p class="hint">
+                第一次使用請自行設定密碼。<br>
+                請記住密碼，以便日後查看抽籤結果。
+            </p>
+
+        </section>
+
+
+        <!-- 抽籤結果畫面 -->
+
+        <section id="result" hidden>
+
+            <h2 id="who"></h2>
+
+            <p id="recipient"></p>
+
+            <p class="hint">
+                🤫 記得保守秘密喔！
+            </p>
+
+            <button id="exit">
+                登出
+            </button>
+
+        </section>
+
+        <pre id="msg"></pre>
+
+    </main>
+
+
+    <script type="module">
+
+        // Firebase 套件
+
+        import { initializeApp }
+            from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
+        import {
+            getAuth,
+            setPersistence,
+            inMemoryPersistence,
+            signInWithEmailAndPassword,
+            createUserWithEmailAndPassword,
+            signOut
+        }
+            from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+        import {
+            getFirestore,
+            collection,
+            doc,
+            getDocsFromServer,
+            getDocFromServer,
+            runTransaction
+        }
+            from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+
+        // Firebase 連線設定
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyD7N6RHN-nQe0PI3PklC-MzpxAjeucV8jo",
+            authDomain: "secret-santa-2027-1f57d.firebaseapp.com",
+            projectId: "secret-santa-2027-1f57d",
+            storageBucket: "secret-santa-2027-1f57d.firebasestorage.app",
+            messagingSenderId: "796222497857",
+            appId: "1:796222497857:web:95543ac18777257b3e92c0"
+        };
+
+
+        // 初始化 Firebase
+
+        const app = initializeApp(firebaseConfig);
+
+        const auth = getAuth(app);
+
+        const db = getFirestore(app);
+
+
+        // 共用功能
+
+        const $ = id => document.getElementById(id);
+
+        const msg = text => {
+            $("msg").textContent = text;
+        };
+
+        const roster = () => getDocsFromServer(
+            collection(db, "santaPlayers")
+        );
+
+        const settings = doc(
+            db,
+            "santaSettings",
+            "event"
+        );
+
+        let players = [];
+
+
+        // 執行期間停用按鈕
+
+        async function task(fn) {
+
+            const buttons = [
+                ...document.querySelectorAll("button")
+            ];
+
+            buttons.forEach(button => {
+                button.disabled = true;
+            });
+
+            $("player").disabled = true;
+
+            try {
+
+                await fn();
+
+            } catch (error) {
+
+                console.error(error);
+
+                if (
+                    error.code === "auth/invalid-credential" ||
+                    error.code === "auth/wrong-password"
+                ) {
+
+                    msg("密碼錯誤，或此名字已被註冊。");
+
+                } else if (
+                    error.code === "auth/too-many-requests"
+                ) {
+
+                    msg("操作次數過多，請稍後再試。");
+
+                } else {
+
+                    msg("操作失敗：" + error.message);
+
+                }
+
+            } finally {
+
+                buttons.forEach(button => {
+                    button.disabled = false;
+                });
+
+                $("player").disabled = false;
+
+            }
+
+        }
+
+
+        // 載入參加者名單
+
+        async function load() {
+
+            const snapshot = await roster();
+
+            players = snapshot.docs.map(item => ({
+                id: item.id,
+                ...item.data()
+            }));
+
+            players.sort((a, b) =>
+                a.name.localeCompare(b.name, "zh-Hant")
+            );
+
+            $("player").replaceChildren(
+                new Option("請選擇", "")
+            );
+
+            players.forEach(player => {
+
+                $("player").add(
+                    new Option(player.name, player.id)
+                );
+
+            });
+
+            mode();
+
+        }
+
+
+        // 判斷目前是登入還是首次註冊
+
+        function mode() {
+
+            const player = players.find(
+                item => item.id === $("player").value
+            );
+
+            $("confirmLabel").hidden =
+                !player || !!player.uid;
+
+            $("enter").textContent =
+                player && !player.uid
+                    ? "設定密碼並註冊"
+                    : "🎁 登入查看小主人";
+
+            $("passwordLabel").textContent =
+                player && !player.uid
+                    ? "設定專屬密碼（至少6個字元）"
+                    : "請輸入專屬密碼";
+
+        }
+
+
+        // 切換選擇的人員
+
+        $("player").onchange = () => {
+
+            $("pw").value = "";
+
+            $("confirmPw").value = "";
+
+            msg("");
+
+            mode();
+
+        };
+
+
+        // 註冊或登入
+
+        $("enter").onclick = () => task(async () => {
+
+            const player = players.find(
+                item => item.id === $("player").value
+            );
+
+            const password = $("pw").value;
+
+            if (!player) {
+
+                throw new Error("請選擇自己的名字");
+
+            }
+
+            if (password.length < 6) {
+
+                throw new Error("密碼至少需要6個字元");
+
+            }
+
+            try {
+
+                const playerRef = doc(
+                    db,
+                    "santaPlayers",
+                    player.id
+                );
+
+                const snapshot =
+                    await getDocFromServer(playerRef);
+
+                const freshPlayer = snapshot.data();
+
+                if (!freshPlayer) {
+
+                    throw new Error(
+                        "名單已變更，請重新整理網頁"
+                    );
+
+                }
+
+
+                // 第一次使用，自行註冊
+
+                if (!freshPlayer.uid) {
+
+                    if (
+                        password !== $("confirmPw").value
+                    ) {
+
+                        throw new Error("兩次密碼不一致");
+
+                    }
+
+                    try {
+
+                        // 自動建立 Authentication 帳號
+
+                        await createUserWithEmailAndPassword(
+                            auth,
+                            player.email,
+                            password
+                        );
+
+                    } catch (error) {
+
+                        // 帳號已存在時嘗試登入
+
+                        if (
+                            error.code !== "auth/email-already-in-use"
+                        ) {
+
+                            throw error;
+
+                        }
+
+                        await signInWithEmailAndPassword(
+                            auth,
+                            player.email,
+                            password
+                        );
+
+                    }
+
+
+                    // 自動取得 UID
+
+                    const uid = auth.currentUser.uid;
+
+
+                    // 使用交易機制防止重複綁定
+
+                    await runTransaction(
+                        db,
+                        async transaction => {
+
+                            const latest =
+                                await transaction.get(playerRef);
+
+                            const data = latest.data();
+
+                            if (
+                                !data ||
+                                data.email !== player.email
+                            ) {
+
+                                throw new Error("名單已變更");
+
+                            }
+
+                            if (
+                                data.uid &&
+                                data.uid !== uid
+                            ) {
+
+                                throw new Error(
+                                    "此名字已被註冊"
+                                );
+
+                            }
+
+                            if (!data.uid) {
+
+                                transaction.update(
+                                    playerRef,
+                                    { uid: uid }
+                                );
+
+                            }
+
+                        }
+                    );
+
+                } else {
+
+                    // 已註冊人員直接登入
+
+                    await signInWithEmailAndPassword(
+                        auth,
+                        player.email,
+                        password
+                    );
+
+                    if (
+                        auth.currentUser.uid !== freshPlayer.uid
+                    ) {
+
+                        throw new Error("帳號資料不符");
+
+                    }
+
+                }
+
+
+                // 取得活動狀態
+
+                const eventSnapshot =
+                    await getDocFromServer(settings);
+
+                const eventState = eventSnapshot.data();
+
+                $("who").textContent = player.name;
+
+                $("recipient").textContent =
+                    "註冊／登入成功，尚未開放抽籤。";
+
+
+                // 已開放時讀取自己的小主人
+
+                if (eventState?.open) {
+
+                    const resultRef = doc(
+                        db,
+                        "santaResults",
+                        player.id
+                    );
+
+                    const resultSnapshot =
+                        await getDocFromServer(resultRef);
+
+                    if (resultSnapshot.exists()) {
+
+                        $("recipient").textContent =
+                            "你的小主人是：" +
+                            resultSnapshot.data().recipient;
+
+                    }
+
+                }
+
+
+                // 顯示結果
+
+                $("pw").value = "";
+
+                $("confirmPw").value = "";
+
+                $("login").hidden = true;
+
+                $("result").hidden = false;
+
+                msg("記得保守秘密！");
+
+            } catch (error) {
+
+                if (auth.currentUser) {
+
+                    await signOut(auth);
+
+                }
+
+                throw error;
+
+            }
+
+        });
+
+
+        // 登出
+
+        $("exit").onclick = () => task(async () => {
+
+            await signOut(auth);
+
+            $("who").textContent = "";
+
+            $("recipient").textContent = "";
+
+            $("pw").value = "";
+
+            $("confirmPw").value = "";
+
+            $("result").hidden = true;
+
+            $("login").hidden = false;
+
+            await load();
+
+            msg("已登出");
+
+        });
+
+
+        // 初始化
+
+        try {
+
+            await setPersistence(
+                auth,
+                inMemoryPersistence
+            );
+
+            await load();
+
+            $("enter").disabled = false;
+
+        } catch (error) {
+
+            msg("初始化失敗：" + error.message);
+
+            $("enter").disabled = true;
+
+        }
+
+    </script>
+
+</body>
+
+</html>
